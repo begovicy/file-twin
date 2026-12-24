@@ -10,7 +10,7 @@ public static class App
     [STAThread]
     public static int Main(string[] args)
     {
-        var app = new Application();
+        var app = new Application(); app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("Theme.xaml", UriKind.Relative) });
         var window = new MainWindow();
         if (args.Length == 2 && args[0] == "--self-test")
         {

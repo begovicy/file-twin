@@ -4,9 +4,9 @@ Find files with matching contents before organizing a photo archive, downloads f
 
 ## Windows desktop application
 
-Choose a folder, select a minimum file size, scan in the background, filter matching groups and inspect individual paths. Export an HTML or JSON report; nothing in the scanned folder is deleted or moved. The app uses native WPF controls and requires Windows with the .NET 10 Desktop Runtime.
+Choose a folder, select a minimum file size, scan in the background, filter matching groups and inspect individual paths. Export an HTML or JSON report; nothing in the scanned folder is deleted or moved. The app uses a custom dark WPF interface with live scan metrics, searchable group previews, a matching-path inspector and keyboard focus states and requires Windows with the .NET 10 Desktop Runtime.
 
-![Running desktop application with generated sample files](docs/desktop.png)
+![Running desktop application with generated sample files](docs/desktop-modern.png)
 
 Download the Windows x64 ZIP from [the releases page](https://github.com/begovicy/file-twin/releases), extract it, and run FileTwin.Desktop.exe. The framework-dependent package requires the .NET 10 Desktop Runtime. The binary is not code-signed; source and SHA-256 checksum are provided for inspection. Alternatively, build and launch from source with the .NET 10 SDK on Windows:
 

@@ -13,11 +13,11 @@ namespace FileTwin.Desktop;
 
 public sealed class MainWindow : Window
 {
-    static readonly Brush BackgroundBrush = new SolidColorBrush(Color.FromRgb(246, 247, 248));
-    static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(33, 42, 47));
-    static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(85, 98, 105));
-    static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(28, 94, 100));
-    static readonly Brush BorderBrushLight = new SolidColorBrush(Color.FromRgb(211, 217, 220));
+    static readonly Brush BackgroundBrush = new SolidColorBrush(Color.FromRgb(16, 19, 24));
+    static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(232, 237, 243));
+    static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(162, 175, 189));
+    static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(137, 214, 203));
+    static readonly Brush BorderBrushLight = new SolidColorBrush(Color.FromRgb(55, 65, 77));
 
     readonly TextBox folder = new() { MinWidth = 240, IsReadOnly = true };
     readonly TextBox filter = new() { MinWidth = 160 };
@@ -27,9 +27,17 @@ public sealed class MainWindow : Window
     readonly Button cancel = Button("Cancel");
     readonly Button export = Button("Export report");
     readonly TextBlock status = Text("Choose a folder to begin.", 13, Muted);
-    readonly TextBlock stats = Text("No scan yet", 18, Ink);
+    readonly TextBlock stats = Text("0", 26, Ink, FontWeights.SemiBold);
+    readonly TextBlock inspected = Text("0", 26, Ink, FontWeights.SemiBold);
+    readonly TextBlock bytes = Text("0 B", 26, Ink, FontWeights.SemiBold);
+    readonly TextBlock matched = Text("0 groups", 12, Muted);
+    readonly Button matchesTab = Button("Matches");
+    readonly Button issuesTab = Button("Scan issues");
+    readonly Button copy = Button("Copy paths");
+    readonly TextBlock empty = Text("Choose a folder to begin.",14,Muted);
+    static readonly Brush Surface = new SolidColorBrush(Color.FromRgb(25,30,37));
     readonly TextBlock selection = Text("Select a group to inspect matching paths.", 14, Muted);
-    readonly ListView groups = new() { SelectionMode = SelectionMode.Single };
+    readonly ListBox groups = new() { SelectionMode = SelectionMode.Single };
     readonly ListBox paths = new();
     readonly ListBox issues = new();
     readonly TextBlock digest = Text("", 12, Muted);
@@ -42,91 +50,43 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "File Twin";
-        Width = 1160;
-        Height = 760;
-        MinWidth = 800;
-        MinHeight = 570;
-        Background = BackgroundBrush;
-        Foreground = Ink;
-        FontFamily = new FontFamily("Segoe UI");
-        FontSize = 14;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        UseLayoutRounding = true;
-        var shell = new DockPanel { Margin = new Thickness(22) };
-        Content = shell;
-
-        var heading = new StackPanel { Margin = new Thickness(0, 0, 0, 15) };
-        heading.Children.Add(Text("File Twin", 27, Ink, FontWeights.SemiBold));
-        heading.Children.Add(Text("Find matching files. Review them without modifying your archive.", 14, Muted));
-        DockPanel.SetDock(heading, Dock.Top); shell.Children.Add(heading);
-
-        var controls = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-        controls.ColumnDefinitions.Add(new ColumnDefinition());
-        for (int i = 0; i < 4; i++) controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        folder.Padding = new Thickness(9, 7, 9, 7);
-        folder.VerticalContentAlignment = VerticalAlignment.Center;
-        AutomationName(folder, "Selected directory");
-        controls.Children.Add(folder);
-        AddColumn(controls, browse, 1);
-        minimum.ItemsSource = new[] { "Nonempty files", "At least 1 MiB", "At least 10 MiB", "All files" };
-        minimum.SelectedIndex = 0;
-        AutomationName(minimum, "Minimum file size");
-        AddColumn(controls, minimum, 2);
-        scan.Background = Accent; scan.Foreground = Brushes.White;
-        AddColumn(controls, scan, 3); AddColumn(controls, cancel, 4);
-        DockPanel.SetDock(controls, Dock.Top); shell.Children.Add(controls);
-
-        DockPanel.SetDock(progress, Dock.Top); shell.Children.Add(progress);
-        var statsPanel = new DockPanel { Margin = new Thickness(0, 12, 0, 12) };
-        DockPanel.SetDock(export, Dock.Right); statsPanel.Children.Add(export);
-        stats.VerticalAlignment = VerticalAlignment.Center;
-        statsPanel.Children.Add(stats);
-        DockPanel.SetDock(statsPanel, Dock.Top); shell.Children.Add(statsPanel);
-
-        var bottom = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-        status.TextWrapping = TextWrapping.Wrap;
-        bottom.Children.Add(status);
-        var caveat = Text("Matching size and SHA-256, not a disk-space guarantee. Hard links may share storage. No files are removed.", 12, Muted);
-        caveat.TextWrapping = TextWrapping.Wrap; caveat.Margin = new Thickness(0, 5, 0, 0);
-        bottom.Children.Add(caveat);
-        DockPanel.SetDock(bottom, Dock.Bottom); shell.Children.Add(bottom);
-
-        var tabs = new TabControl { Background = Brushes.White, BorderBrush = BorderBrushLight };
-        shell.Children.Add(tabs);
-        var result = new Grid { Margin = new Thickness(12) };
-        result.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        result.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-        result.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
-        tabs.Items.Add(new TabItem { Header = "Matching groups", Content = result });
-        tabs.Items.Add(new TabItem { Header = "Scan issues", Content = issues });
-
-        var left = new DockPanel();
-        var searchPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 9) };
-        searchPanel.Children.Add(Text("Filter paths or SHA-256", 12, Muted));
-        filter.Padding = new Thickness(8, 5, 8, 5);
-        AutomationName(filter, "Filter matching groups");
-        searchPanel.Children.Add(filter);
-        DockPanel.SetDock(searchPanel, Dock.Top); left.Children.Add(searchPanel);
-        var gridView = new GridView();
-        gridView.Columns.Add(new GridViewColumn { Header = "Files", Width = 63, DisplayMemberBinding = new Binding("Paths.Length") });
-        gridView.Columns.Add(new GridViewColumn { Header = "Size each (bytes)", Width = 130, DisplayMemberBinding = new Binding("BytesPerFile") { StringFormat = "N0" } });
-        gridView.Columns.Add(new GridViewColumn { Header = "Example path", Width = 222, DisplayMemberBinding = new Binding("Paths[0]") });
-        groups.View = gridView; groups.ItemsSource = visible;
-        VirtualizingPanel.SetIsVirtualizing(groups, true);
-        AutomationName(groups, "Duplicate groups");
-        left.Children.Add(groups); result.Children.Add(left);
-
-        var right = new DockPanel();
-        var detail = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-        detail.Children.Add(Text("Matching paths", 16, Ink, FontWeights.SemiBold));
-        selection.TextWrapping = TextWrapping.Wrap; selection.Margin = new Thickness(0, 4, 0, 5);
-        detail.Children.Add(selection);
-        digest.TextWrapping = TextWrapping.Wrap; detail.Children.Add(digest);
-        DockPanel.SetDock(detail, Dock.Top); right.Children.Add(detail);
-        AutomationName(paths, "Paths in selected group");
-        ScrollViewer.SetHorizontalScrollBarVisibility(paths, ScrollBarVisibility.Auto);
-        right.Children.Add(paths); Grid.SetColumn(right, 2); result.Children.Add(right);
-
+        Width=1280; Height=920; MinWidth=1040; MinHeight=700;
+        Background=BackgroundBrush; Foreground=Ink;
+        FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize=14;
+        WindowStartupLocation=WindowStartupLocation.CenterScreen; UseLayoutRounding=true;
+        var shell=new DockPanel{Margin=new Thickness(28,20,28,22)};Content=shell;
+        var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
+        var privacy=Text("LOCAL ONLY  /  READ ONLY",11,Accent,FontWeights.SemiBold);privacy.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(privacy,Dock.Right);header.Children.Add(privacy);
+        header.Children.Add(Text("File Twin",23,Ink,FontWeights.SemiBold));DockPanel.SetDock(header,Dock.Top);shell.Children.Add(header);
+        var heading=new StackPanel{Margin=new Thickness(0,0,0,12)};
+        heading.Children.Add(Text("Duplicate file explorer",27,Ink,FontWeights.SemiBold));
+        heading.Children.Add(Text("Find identical content across folders. Keep every file untouched.",14,Muted));DockPanel.SetDock(heading,Dock.Top);shell.Children.Add(heading);
+        var controls=new Grid();controls.ColumnDefinitions.Add(new ColumnDefinition());
+        for(int i=0;i<4;i++)controls.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        folder.MinWidth=180;AutomationName(folder,"Selected directory");controls.Children.Add(folder);AddColumn(controls,browse,1);
+        minimum.Width=150;minimum.ItemsSource=new[]{"Nonempty files","At least 1 MiB","At least 10 MiB","All files"};minimum.SelectedIndex=0;AutomationName(minimum,"Minimum file size");AddColumn(controls,minimum,2);
+        scan.Background=Accent;scan.Foreground=BackgroundBrush;scan.BorderBrush=Accent;AddColumn(controls,scan,3);AddColumn(controls,cancel,4);
+        var input=new StackPanel();input.Children.Add(Text("SCAN LOCATION",11,Muted,FontWeights.SemiBold));controls.Margin=new Thickness(0,9,0,0);input.Children.Add(controls);
+        var controlPanel=Panel(input,12);controlPanel.Margin=new Thickness(0,0,0,12);DockPanel.SetDock(controlPanel,Dock.Top);shell.Children.Add(controlPanel);
+        DockPanel.SetDock(progress,Dock.Top);shell.Children.Add(progress);
+        var metrics=new Grid{Margin=new Thickness(0,0,0,12)};
+        for(int i=0;i<3;i++)metrics.ColumnDefinitions.Add(new ColumnDefinition());
+        var items=new[]{("Matching groups",stats,"Identical length and SHA-256"),("Files inspected",inspected,"In the selected directory"),("Logical duplicate data",bytes,"Not guaranteed reclaimable space")};
+        for(int i=0;i<3;i++){var col=new StackPanel();col.Children.Add(Text(items[i].Item1,12,Muted));items[i].Item2.Margin=new Thickness(0,3,0,3);col.Children.Add(items[i].Item2);col.Children.Add(Text(items[i].Item3,11,Muted));var card=Panel(col,12);card.Margin=new Thickness(i==0?0:6,0,i==2?0:6,0);Grid.SetColumn(card,i);metrics.Children.Add(card);}
+        DockPanel.SetDock(metrics,Dock.Top);shell.Children.Add(metrics);
+        var bottom=new DockPanel{Margin=new Thickness(0,14,0,0)};var safety=Text("No files removed / Hard links may share storage",11,Muted);DockPanel.SetDock(safety,Dock.Right);bottom.Children.Add(safety);status.TextWrapping=TextWrapping.Wrap;bottom.Children.Add(status);DockPanel.SetDock(bottom,Dock.Bottom);shell.Children.Add(bottom);
+        var work=new DockPanel();var tabs=new DockPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(export,Dock.Right);tabs.Children.Add(export);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal};matchesTab.Margin=new Thickness(0,0,8,0);buttons.Children.Add(matchesTab);buttons.Children.Add(issuesTab);tabs.Children.Add(buttons);DockPanel.SetDock(tabs,Dock.Top);work.Children.Add(tabs);shell.Children.Add(work);
+        var result=new Grid();result.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5,GridUnitType.Star)});result.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});result.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(6,GridUnitType.Star)});
+        var left=new DockPanel();var listTitle=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(matched,Dock.Right);listTitle.Children.Add(matched);listTitle.Children.Add(Text("Matching groups",17,Ink,FontWeights.SemiBold));DockPanel.SetDock(listTitle,Dock.Top);left.Children.Add(listTitle);
+        var search=new StackPanel{Margin=new Thickness(0,0,0,10)};search.Children.Add(Text("Search file names, paths or hashes",12,Muted));filter.Margin=new Thickness(0,6,0,0);AutomationName(filter,"Filter matching groups");search.Children.Add(filter);DockPanel.SetDock(search,Dock.Top);left.Children.Add(search);
+        groups.ItemsSource=visible;groups.ItemTemplate=GroupTemplate();AutomationName(groups,"Duplicate groups");var list=new Grid();list.Children.Add(groups);empty.HorizontalAlignment=HorizontalAlignment.Center;empty.VerticalAlignment=VerticalAlignment.Center;empty.TextWrapping=TextWrapping.Wrap;list.Children.Add(empty);left.Children.Add(list);result.Children.Add(Panel(left,16));
+        var right=new DockPanel();var detail=new StackPanel{Margin=new Thickness(0,0,0,12)};detail.Children.Add(Text("Group details",17,Ink,FontWeights.SemiBold));selection.TextWrapping=TextWrapping.Wrap;selection.Margin=new Thickness(0,9,0,12);detail.Children.Add(selection);detail.Children.Add(Text("CONTENT FINGERPRINT",11,Muted,FontWeights.SemiBold));digest.TextWrapping=TextWrapping.Wrap;digest.FontFamily=new FontFamily("Consolas");digest.Margin=new Thickness(0,6,0,0);detail.Children.Add(digest);DockPanel.SetDock(detail,Dock.Top);right.Children.Add(detail);
+        var pathTitle=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(copy,Dock.Right);pathTitle.Children.Add(copy);var title=Text("Matching paths",13,Ink,FontWeights.SemiBold);title.VerticalAlignment=VerticalAlignment.Center;pathTitle.Children.Add(title);DockPanel.SetDock(pathTitle,Dock.Top);right.Children.Add(pathTitle);paths.ItemTemplate=PathTemplate();AutomationName(paths,"Paths in selected group");right.Children.Add(paths);var detailPanel=Panel(right,16);Grid.SetColumn(detailPanel,2);result.Children.Add(detailPanel);
+        var issuePanel=Panel(issues,16);issuePanel.Visibility=Visibility.Collapsed;var content=new Grid();content.Children.Add(result);content.Children.Add(issuePanel);work.Children.Add(content);
+        void SelectTab(bool issue){result.Visibility=issue?Visibility.Collapsed:Visibility.Visible;issuePanel.Visibility=issue?Visibility.Visible:Visibility.Collapsed;matchesTab.Background=issue?Surface:new SolidColorBrush(Color.FromRgb(37,69,74));issuesTab.Background=issue?new SolidColorBrush(Color.FromRgb(37,69,74)):Surface;}
+        matchesTab.Click+=(_,_)=>SelectTab(false);issuesTab.Click+=(_,_)=>SelectTab(true);SelectTab(false);
+        copy.Click+=(_,_)=>{if(groups.SelectedItem is DuplicateGroup g){try{Clipboard.SetText(string.Join(Environment.NewLine,g.Paths));status.Text="Relative paths copied.";}catch(Exception){status.Text="Clipboard unavailable.";}}};
         browse.Click += (_, _) => ChooseFolder();
         scan.Click += async (_, _) => await Scan();
         cancel.Click += (_, _) => operation?.Cancel();
@@ -137,6 +97,16 @@ public sealed class MainWindow : Window
         UpdateControls();
     }
 
+    static Border Panel(UIElement child,double padding)=>new(){Child=child,Background=Surface,BorderBrush=BorderBrushLight,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(padding)};
+    static DataTemplate GroupTemplate(){
+        var root=new FrameworkElementFactory(typeof(StackPanel));
+        var name=new FrameworkElementFactory(typeof(TextBlock));name.SetBinding(TextBlock.TextProperty,new Binding("Paths[0]"));name.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);name.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);root.AppendChild(name);
+        var meta=new FrameworkElementFactory(typeof(TextBlock));meta.SetValue(TextBlock.ForegroundProperty,Muted);meta.SetValue(TextBlock.FontSizeProperty,12.0);meta.SetValue(FrameworkElement.MarginProperty,new Thickness(0,5,0,0));
+        var binding=new MultiBinding{StringFormat="{0:N0} matching files  /  {1:N0} bytes each"};binding.Bindings.Add(new Binding("Paths.Length"));binding.Bindings.Add(new Binding("BytesPerFile"));meta.SetBinding(TextBlock.TextProperty,binding);root.AppendChild(meta);
+        return new DataTemplate(typeof(DuplicateGroup)){VisualTree=root};
+    }
+    static DataTemplate PathTemplate(){var t=new FrameworkElementFactory(typeof(TextBlock));t.SetBinding(TextBlock.TextProperty,new Binding());t.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);return new DataTemplate(typeof(string)){VisualTree=t};}
+    void SetMetrics(Report? data){stats.Text=(data?.Groups.Count??0).ToString("N0");inspected.Text=(data?.FilesInspected??0).ToString("N0");bytes.Text=FormatBytes(data?.LogicalDuplicateBytes??0);issuesTab.Content=data==null?"Scan issues":$"Scan issues ({data.Problems.Count:N0})";}
     static void AutomationName(DependencyObject target, string value) =>
         System.Windows.Automation.AutomationProperties.SetName(target, value);
 
@@ -157,7 +127,7 @@ public sealed class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         folder.Text = dialog.FolderName;
         report = null; scannedRoot = null;
-        ApplyFilter(); issues.ItemsSource = null; stats.Text = "Ready to scan";
+        ApplyFilter(); issues.ItemsSource = null; SetMetrics(null);
         status.Text = "Only the selected folder and its ordinary subfolders will be read.";
         UpdateControls();
     }
@@ -181,20 +151,20 @@ public sealed class MainWindow : Window
         using var cts = new CancellationTokenSource();
         operation = cts;
         report = null; scannedRoot = null; ApplyFilter(); issues.ItemsSource = null;
-        stats.Text = "Scanning...";
+        SetMetrics(null);
         status.Text = "Reading file sizes and hashing matching-size candidates.";
         UpdateControls();
         try
         {
             report = await Task.Run(() => Scanner.Scan(root, min, cts.Token));
             scannedRoot = root;
-            stats.Text = $"{report.Groups.Count:N0} groups    |    {report.FilesInspected:N0} files inspected    |    {FormatBytes(report.LogicalDuplicateBytes)} logical duplicates";
+            SetMetrics(report);
             issues.ItemsSource = report.Problems.Select(p => $"{p.Path} - {p.Reason}").ToArray();
             status.Text = report.Complete ? "Scan complete. Review matching groups." : $"Partial scan: {report.Problems.Count:N0} issues. Review the Scan issues tab.";
             ApplyFilter();
         }
-        catch (OperationCanceledException) { status.Text = "Scan cancelled."; stats.Text = "No result"; }
-        catch (Exception ex) { status.Text = $"Scan failed: {ex.Message}"; stats.Text = "No result"; }
+        catch (OperationCanceledException) { status.Text = "Scan cancelled."; SetMetrics(null); }
+        catch (Exception ex) { status.Text = $"Scan failed: {ex.Message}"; SetMetrics(null); }
         finally { operation = null; UpdateControls(); }
     }
 
@@ -218,6 +188,9 @@ public sealed class MainWindow : Window
                     group.Paths.Any(p => p.Contains(query, StringComparison.OrdinalIgnoreCase)))
                     visible.Add(group);
         }
+        matched.Text=$"{visible.Count:N0} groups";
+        empty.Visibility=visible.Count==0?Visibility.Visible:Visibility.Collapsed;
+        empty.Text=report==null?"Choose a folder to begin.":"No groups match this filter.";
         if (visible.Count > 0) groups.SelectedIndex = 0;
         else ShowGroup();
     }
@@ -225,7 +198,7 @@ public sealed class MainWindow : Window
     void ShowGroup()
     {
         var group = groups.SelectedItem as DuplicateGroup;
-        paths.ItemsSource = group?.Paths;
+        paths.ItemsSource = group?.Paths; copy.IsEnabled=group!=null;
         selection.Text = group == null ? "Select a group to inspect matching paths." :
             $"{group.Paths.Length:N0} paths, {FormatBytes(group.BytesPerFile)} per file";
         digest.Text = group == null ? "" : "SHA-256: " + group.Sha256;
@@ -258,9 +231,14 @@ public sealed class MainWindow : Window
             File.WriteAllText(Path.Combine(root, "notes.txt"), "Example notes");
             File.WriteAllText(Path.Combine(root, "backup", "notes-copy.txt"), "Example notes");
             File.WriteAllText(Path.Combine(root, "unique.txt"), "Unique example");
+            Directory.CreateDirectory(Path.Combine(root,"projects"));
+            Directory.CreateDirectory(Path.Combine(root,"downloads"));
+            var random=new Random(41);
+            foreach(var sample in new[]{("projects/render-final.mp4","backup/render-final.mp4",18400000),("downloads/lecture.pdf","backup/lecture-copy.pdf",2700000),("photos/DSC_0241.jpg","backup/DSC_0241.jpg",3200000),("projects/recording.wav","backup/recording.wav",7600000)})
+            {var payload=new byte[sample.Item3];random.NextBytes(payload);File.WriteAllBytes(Path.Combine(root,sample.Item1),payload);File.WriteAllBytes(Path.Combine(root,sample.Item2),payload);}
             folder.Text = root;
             await Scan();
-            if (report == null || !report.Complete || visible.Count != 2 || report.FilesInspected != 5)
+            if (report == null || !report.Complete || visible.Count != 6 || report.FilesInspected != 13)
                 throw new InvalidOperationException("Unexpected UI scan result.");
             filter.Text = "notes";
             if (visible.Count != 1 || paths.Items.Count != 2) throw new InvalidOperationException("Filter failed.");
@@ -275,14 +253,14 @@ public sealed class MainWindow : Window
             UpdateLayout();
             await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Render);
             var content = (FrameworkElement)Content;
-            int width = (int)Math.Ceiling(content.ActualWidth + 44);
-            int height = (int)Math.Ceiling(content.ActualHeight + 44);
+            int width = (int)Math.Ceiling(content.ActualWidth + 56);
+            int height = (int)Math.Ceiling(content.ActualHeight + 42);
             var visual = new DrawingVisual();
             using (var dc = visual.RenderOpen())
             {
                 dc.DrawRectangle(BackgroundBrush, null, new Rect(0, 0, width, height));
                 dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
-                    null, new Rect(22, 22, content.ActualWidth, content.ActualHeight));
+                    null, new Rect(28, 20, content.ActualWidth, content.ActualHeight));
             }
             var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(visual);
