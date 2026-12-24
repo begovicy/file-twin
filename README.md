@@ -2,7 +2,21 @@
 
 Find files with matching contents before organizing a photo archive, downloads folder or backup. The scanner groups by size and hashes only files in same-size buckets. It never deletes, moves or modifies the scanned files.
 
-## Run
+## Windows desktop application
+
+Choose a folder, select a minimum file size, scan in the background, filter matching groups and inspect individual paths. Export an HTML or JSON report; nothing in the scanned folder is deleted or moved. The app uses native WPF controls and requires Windows with the .NET 10 Desktop Runtime.
+
+![Running desktop application with generated sample files](docs/desktop.png)
+
+Download the Windows x64 ZIP from [the releases page](https://github.com/begovicy/file-twin/releases), extract it, and run FileTwin.Desktop.exe. The framework-dependent package requires the .NET 10 Desktop Runtime. The binary is not code-signed; source and SHA-256 checksum are provided for inspection. Alternatively, build and launch from source with the .NET 10 SDK on Windows:
+
+```powershell
+dotnet run --project desktop/FileTwin.Desktop.csproj -c Release
+```
+
+The desktop app and CLI share the same scanner and report writer. The desktop self-test exercises a real scan, filtering, selection and report export on generated temporary files. It renders the running window into the screenshot.
+
+## Command line (Windows, Linux, macOS)
 
 Requires .NET 10 SDK to build from source.
 
@@ -29,6 +43,13 @@ The HTML report is self-contained and uses escaped file paths. No internet servi
 python tests/integration.py
 ```
 
-The integration runner builds the project and tests duplicate grouping, same-size nonmatches, nested files, empty files, thresholds, report escaping, non-overwrite behavior and unchanged source bytes. Python is only needed for tests.
+The integration runner builds the project and tests duplicate grouping, same-size nonmatches, nested files, empty files, thresholds, report escaping, non-overwrite behavior and unchanged source bytes. Python is only needed for tests. On Windows, additionally build the desktop project and run its UI self-test (use a new output path):
+
+```powershell
+dotnet build desktop/FileTwin.Desktop.csproj -c Release
+$exe = 'desktop/bin/Release/net10.0-windows/FileTwin.Desktop.exe'
+$p = Start-Process $exe -ArgumentList '--self-test','ui-test.png' -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw 'UI self-test failed' }
+```
 
 MIT licensed. See [security](SECURITY.md).

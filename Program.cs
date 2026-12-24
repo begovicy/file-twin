@@ -171,6 +171,23 @@ public static class Program
         return b.Append("</ul></html>").ToString();
     }
 
+    public static void SaveReport(Report report, string root, string output, bool html)
+    {
+        root = Path.GetFullPath(root);
+        output = Path.GetFullPath(output);
+        string rel = Path.GetRelativePath(root, output);
+        if (!Path.IsPathRooted(rel) && rel != ".." && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new ArgumentException("Report must be outside the scanned directory.");
+        // Reject link aliases in the report directory hierarchy as well.
+        for (DirectoryInfo? dir = new FileInfo(output).Directory; dir != null; dir = dir.Parent)
+            if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Choose an existing report directory without links.");
+        string data = html ? Html(report) : JsonSerializer.Serialize(report, JsonOptions) + "\n";
+        using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+        writer.Write(data);
+    }
+
     public static int Main(string[] args)
     {
         if (args.Length == 0 || args.Contains("--help"))
@@ -204,14 +221,8 @@ public static class Program
                 if (File.Exists(output) || Directory.Exists(output)) throw new IOException("Report already exists.");
             }
             var report = Scanner.Scan(root, min, cancel.Token);
-            string data = format == "--html" ? Html(report) : JsonSerializer.Serialize(report, JsonOptions) + "\n";
-            if (output == null) Console.Write(data);
-            else
-            {
-                using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(data);
-            }
+            if (output == null) Console.Write(JsonSerializer.Serialize(report, JsonOptions) + "\n");
+            else SaveReport(report, root, output, format == "--html");
             return report.Complete ? 0 : 1;
         }
         catch (OperationCanceledException) { Console.Error.WriteLine("Scan cancelled."); return 130; }
