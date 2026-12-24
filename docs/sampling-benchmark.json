@@ -1,0 +1,9 @@
+{
+  "corpus": "34 generated 4 MiB files; one identical pair and one sample collision",
+  "baseline_full_hash_bytes": 142606336,
+  "sampled_total_bytes": 19267584,
+  "sample_bytes": 6684672,
+  "sampled_full_hash_bytes": 12582912,
+  "equal_groups": true,
+  "read_reduction_percent": 86.48897058823529
+}

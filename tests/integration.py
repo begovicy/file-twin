@@ -54,6 +54,26 @@ class Tests(unittest.TestCase):
         before={p.relative_to(self.root):p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         self.assertEqual(self.call().returncode,0)
         self.assertEqual(before,{p.relative_to(self.root):p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+    def test_sampling_matches_full_hash_and_counts_io(self):
+        # Equal-length files: unique sampled blocks, true duplicates, and
+        # a deliberate sample collision whose unsampled byte differs.
+        size=1024*1024
+        for n in range(12):
+            (self.root/f"large-{n}.bin").write_bytes(bytes([n])*size)
+        original=(self.root/"large-0.bin").read_bytes()
+        (self.root/"copy.bin").write_bytes(original)
+        collision=bytearray(original);collision[200000]=1
+        (self.root/"collision.bin").write_bytes(collision)
+        a=self.call();b=self.call("--full-hash-only")
+        self.assertEqual(a.returncode,0,a.stderr);self.assertEqual(b.returncode,0,b.stderr)
+        a,b=json.loads(a.stdout),json.loads(b.stdout)
+        self.assertEqual(a["groups"],b["groups"])
+        self.assertEqual(a["logical_duplicate_bytes"],b["logical_duplicate_bytes"])
+        self.assertEqual(a["files_sampled"],14)
+        self.assertEqual(a["sample_bytes_read"],14*3*65536)
+        self.assertEqual(b["files_sampled"],0)
+        self.assertEqual(a["files_hashed"],6)
+        self.assertLess(a["sample_bytes_read"]+a["full_hash_bytes_read"],b["full_hash_bytes_read"])
     def test_invalid_threshold(self):
         self.assertEqual(self.call("--min-bytes","-1").returncode,2)
 

@@ -29,6 +29,7 @@ public sealed class MainWindow : Window
     readonly TextBlock status = Text("Choose a folder to begin.", 13, Muted);
     readonly TextBlock stats = Text("0", 26, Ink, FontWeights.SemiBold);
     readonly TextBlock inspected = Text("0", 26, Ink, FontWeights.SemiBold);
+    readonly TextBlock ioDetail = Text("No content read yet", 11, Muted);
     readonly TextBlock bytes = Text("0 B", 26, Ink, FontWeights.SemiBold);
     readonly TextBlock matched = Text("0 groups", 12, Muted);
     readonly Button matchesTab = Button("Matches");
@@ -78,7 +79,7 @@ public sealed class MainWindow : Window
         var metrics=new Grid{Margin=new Thickness(0,0,0,12)};
         for(int i=0;i<3;i++)metrics.ColumnDefinitions.Add(new ColumnDefinition());
         var items=new[]{("Matching groups",stats,"Identical length and SHA-256"),("Files inspected",inspected,"In the selected directory"),("Logical duplicate data",bytes,"Not guaranteed reclaimable space")};
-        for(int i=0;i<3;i++){var col=new StackPanel();col.Children.Add(Text(items[i].Item1,12,Muted));items[i].Item2.Margin=new Thickness(0,3,0,3);col.Children.Add(items[i].Item2);col.Children.Add(Text(items[i].Item3,11,Muted));var card=Panel(col,12);card.Margin=new Thickness(i==0?0:6,0,i==2?0:6,0);Grid.SetColumn(card,i);metrics.Children.Add(card);}
+        for(int i=0;i<3;i++){var col=new StackPanel();col.Children.Add(Text(items[i].Item1,12,Muted));items[i].Item2.Margin=new Thickness(0,3,0,3);col.Children.Add(items[i].Item2);col.Children.Add(i==1?ioDetail:Text(items[i].Item3,11,Muted));var card=Panel(col,12);card.Margin=new Thickness(i==0?0:6,0,i==2?0:6,0);Grid.SetColumn(card,i);metrics.Children.Add(card);}
         DockPanel.SetDock(metrics,Dock.Top);shell.Children.Add(metrics);
         var bottom=new DockPanel{Margin=new Thickness(0,14,0,0)};var safety=Text("No files removed / Hard links may share storage",11,Muted);DockPanel.SetDock(safety,Dock.Right);bottom.Children.Add(safety);status.TextWrapping=TextWrapping.Wrap;bottom.Children.Add(status);DockPanel.SetDock(bottom,Dock.Bottom);shell.Children.Add(bottom);
         var work=new DockPanel();var tabs=new DockPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(export,Dock.Right);tabs.Children.Add(export);
@@ -120,7 +121,7 @@ public sealed class MainWindow : Window
         return new DataTemplate(typeof(DuplicateGroup)){VisualTree=root};
     }
     static DataTemplate PathTemplate(){var t=new FrameworkElementFactory(typeof(TextBlock));t.SetBinding(TextBlock.TextProperty,new Binding());t.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);return new DataTemplate(typeof(string)){VisualTree=t};}
-    void SetMetrics(Report? data){stats.Text=(data?.Groups.Count??0).ToString("N0");inspected.Text=(data?.FilesInspected??0).ToString("N0");bytes.Text=FormatBytes(data?.LogicalDuplicateBytes??0);issuesTab.Content=data==null?"Scan issues":$"Scan issues ({data.Problems.Count:N0})";}
+    void SetMetrics(Report? data){ioDetail.Text=data==null?"No content read yet":$"{data.FilesHashed:N0} fully hashed · {FormatBytes(checked(data.SampleBytesRead+data.FullHashBytesRead))} read";stats.Text=(data?.Groups.Count??0).ToString("N0");inspected.Text=(data?.FilesInspected??0).ToString("N0");bytes.Text=FormatBytes(data?.LogicalDuplicateBytes??0);issuesTab.Content=data==null?"Scan issues":$"Scan issues ({data.Problems.Count:N0})";}
     static void AutomationName(DependencyObject target, string value) =>
         System.Windows.Automation.AutomationProperties.SetName(target, value);
 
@@ -168,7 +169,7 @@ public sealed class MainWindow : Window
         operation = cts;
         report = null; scannedRoot = null; verified.Clear(); ApplyFilter(); issues.ItemsSource = null;
         SetMetrics(null);
-        status.Text = "Reading file sizes and hashing matching-size candidates.";
+        status.Text = "Checking sizes, sampling large buckets and hashing remaining candidates.";
         UpdateControls();
         try
         {

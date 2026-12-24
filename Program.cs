@@ -10,13 +10,54 @@ public record Candidate(string Path, long Bytes, DateTime ModifiedUtc, DateTime 
 public record Problem(string Path, string Reason);
 public record DuplicateGroup(long BytesPerFile, string Sha256, string[] Paths);
 public record Report(int Schema, long FilesInspected, long FilesHashed, long LogicalDuplicateBytes,
-    bool Complete, List<Problem> Problems, List<DuplicateGroup> Groups);
+    bool Complete, List<Problem> Problems, List<DuplicateGroup> Groups)
+{
+    public long FilesSampled { get; init; }
+    public long SampleBytesRead { get; init; }
+    public long FullHashBytesRead { get; init; }
+}
 
 public static class Scanner
 {
     const int MaxFiles = 200_000;
     const int MaxDirectories = 50_000;
     const int MaxDepth = 128;
+    const int SampleSize = 65536;
+    const long SampleThreshold = 1024 * 1024;
+
+    static void CheckParents(string path)
+    {
+        for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
+            if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Missing or linked directory.");
+    }
+
+    // Sampling only excludes nonmatches. Every reported group still requires
+    // a complete SHA-256 digest for each member.
+    static string Sample(string path, Candidate item, byte[] buffer, CancellationToken token, ref long bytesRead)
+    {
+        if (!Same(item, Inspect(path, item.Path))) throw new IOException("Changed before sampling.");
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, SampleSize, FileOptions.RandomAccess);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (long offset in new[] { 0L, (item.Bytes - SampleSize) / 2, item.Bytes - SampleSize })
+        {
+            token.ThrowIfCancellationRequested();
+            stream.Position = offset;
+            int total = 0;
+            while (total < SampleSize)
+            {
+                token.ThrowIfCancellationRequested();
+                int n = stream.Read(buffer, total, SampleSize-total);
+                if (n == 0) throw new IOException("File shortened.");
+                total += n;
+                bytesRead = checked(bytesRead+n);
+            }
+            hash.AppendData(buffer, 0, SampleSize);
+        }
+        if (!Same(item, Inspect(path, item.Path)) || stream.Length != item.Bytes)
+            throw new IOException("Changed while sampling.");
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
 
     static Candidate Inspect(string path, string relative)
     {
@@ -30,18 +71,19 @@ public static class Scanner
     static bool Same(Candidate a, Candidate b) =>
         a.Bytes == b.Bytes && a.ModifiedUtc == b.ModifiedUtc && a.CreatedUtc == b.CreatedUtc;
 
-    public static Report Scan(string root, long minimumBytes = 1, CancellationToken cancellation = default)
+    public static Report Scan(string root, long minimumBytes = 1, CancellationToken cancellation = default, bool sample = true)
     {
         if (minimumBytes < 0) throw new ArgumentOutOfRangeException(nameof(minimumBytes));
         root = Path.GetFullPath(root);
         var rootInfo = new DirectoryInfo(root);
         if (!rootInfo.Exists || rootInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("Choose an existing, non-link directory.");
+        CheckParents(root);
         var candidates = new Dictionary<long, List<Candidate>>();
         var issues = new List<Problem>();
         var pending = new Stack<(string Path, int Depth)>();
         pending.Push((root, 0));
-        long inspected = 0, hashed = 0;
+        long inspected = 0, hashed = 0, sampled = 0, sampleBytes = 0, fullBytes = 0;
         int directories = 0;
         string Relative(string p) => Path.GetRelativePath(root, p).Replace(Path.DirectorySeparatorChar, '/');
         void Issue(string path, string reason) => issues.Add(new Problem(Relative(path), reason));
@@ -79,26 +121,50 @@ public static class Scanner
             { Issue(folder, "Could not enumerate directory."); }
         }
         var groups = new List<DuplicateGroup>();
+        var buffer = new byte[131072];
         foreach (var bucket in candidates.Where(p => p.Value.Count > 1).OrderBy(p => p.Key))
         {
+            IEnumerable<Candidate> candidatesForHash = bucket.Value;
+            if (sample && bucket.Key >= SampleThreshold && bucket.Value.Count > 2)
+            {
+                var fingerprints = new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
+                foreach (var item in bucket.Value.OrderBy(x => x.Path, StringComparer.Ordinal))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    string path = Path.Combine(root, item.Path.Replace('/', Path.DirectorySeparatorChar));
+                    try
+                    {
+                        CheckParents(Path.GetDirectoryName(path)!);
+                        var fingerprint = Sample(path, item, buffer, cancellation, ref sampleBytes);
+                        sampled++;
+                        if (!fingerprints.TryGetValue(fingerprint, out var list))
+                            fingerprints.Add(fingerprint, list = new());
+                        list.Add(item);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+                    { Issue(path, "Could not sample a stable file."); }
+                }
+                candidatesForHash = fingerprints.Values.Where(x => x.Count > 1).SelectMany(x => x);
+            }
             var digests = new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
-            foreach (var item in bucket.Value.OrderBy(x => x.Path, StringComparer.Ordinal))
+            foreach (var item in candidatesForHash.OrderBy(x => x.Path, StringComparer.Ordinal))
             {
                 cancellation.ThrowIfCancellationRequested();
                 string path = Path.Combine(root, item.Path.Replace('/', Path.DirectorySeparatorChar));
                 try
                 {
+                    CheckParents(Path.GetDirectoryName(path)!);
                     var before = Inspect(path, item.Path);
                     if (!Same(item, before)) { Issue(path, "Changed before hashing."); continue; }
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.SequentialScan);
                     using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                    var buffer = new byte[131072];
                     long read = 0;
                     int n;
                     while ((n = stream.Read(buffer)) > 0)
                     {
                         cancellation.ThrowIfCancellationRequested();
                         read += n;
+                        fullBytes = checked(fullBytes+n);
                         if (read > item.Bytes) throw new IOException("File grew.");
                         hash.AppendData(buffer, 0, n);
                     }
@@ -120,6 +186,7 @@ public static class Scanner
                     string path = Path.Combine(root, item.Path.Replace('/', Path.DirectorySeparatorChar));
                     try
                     {
+                        CheckParents(Path.GetDirectoryName(path)!);
                         if (Same(item, Inspect(path, item.Path))) stable.Add(item.Path);
                         else Issue(path, "Changed after hashing.");
                     }
@@ -134,7 +201,8 @@ public static class Scanner
             .ThenBy(g => g.Sha256, StringComparer.Ordinal).ToList();
         long logicalBytes = checked(groups.Sum(g => checked(g.BytesPerFile * (g.Paths.Length - 1L))));
         return new Report(1, inspected, hashed, logicalBytes, issues.Count == 0,
-            issues.OrderBy(p => p.Path, StringComparer.Ordinal).ThenBy(p => p.Reason, StringComparer.Ordinal).ToList(), groups);
+            issues.OrderBy(p => p.Path, StringComparer.Ordinal).ThenBy(p => p.Reason, StringComparer.Ordinal).ToList(), groups)
+        { FilesSampled = sampled, SampleBytesRead = sampleBytes, FullHashBytesRead = fullBytes };
     }
 
     sealed class ScanLimitException : Exception
@@ -158,7 +226,8 @@ public static class Program
             .Append(N(report.LogicalDuplicateBytes)).Append(" logical duplicate bytes · ")
             .Append(N(report.FilesInspected)).Append(" files inspected</p><p class=\"muted\">")
             .Append(report.Complete ? "No scan issues reported." : "Partial scan; inspect the issues below.")
-            .Append(" Matching size and SHA-256. Hard links, compression and snapshots can change actual reclaimable space. Recheck files before acting.</p>");
+            .Append(" Content read: ").Append(N(report.SampleBytesRead)).Append(" sample bytes + ")
+            .Append(N(report.FullHashBytesRead)).Append(" full-hash bytes. Matching size and SHA-256. Hard links, compression and snapshots can change actual reclaimable space. Recheck files before acting.</p>");
         foreach (var g in report.Groups)
         {
             b.Append("<article><h2>").Append(N(g.Paths.Length)).Append(" paths · ").Append(N(g.BytesPerFile))
@@ -192,7 +261,7 @@ public static class Program
     {
         if (args.Length == 0 || args.Contains("--help"))
         {
-            Console.WriteLine("Usage: file-twin DIRECTORY [--min-bytes N] [--json FILE | --html FILE]");
+            Console.WriteLine("Usage: file-twin DIRECTORY [--min-bytes N] [--full-hash-only] [--json FILE | --html FILE]");
             return args.Length == 0 ? 2 : 0;
         }
         using var cancel = new CancellationTokenSource();
@@ -201,10 +270,12 @@ public static class Program
         {
             string root = Path.GetFullPath(args[0]);
             long min = 1;
+            bool sample = true;
             string? output = null, format = null;
             for (int i = 1; i < args.Length; i++)
             {
                 string option = args[i];
+                if (option == "--full-hash-only") { sample = false; continue; }
                 if (i + 1 >= args.Length) throw new ArgumentException("Missing option value.");
                 string value = args[++i];
                 if (option == "--min-bytes") min = long.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture);
@@ -220,7 +291,7 @@ public static class Program
                     throw new ArgumentException("Report must be outside the scanned directory.");
                 if (File.Exists(output) || Directory.Exists(output)) throw new IOException("Report already exists.");
             }
-            var report = Scanner.Scan(root, min, cancel.Token);
+            var report = Scanner.Scan(root, min, cancel.Token, sample);
             if (output == null) Console.Write(JsonSerializer.Serialize(report, JsonOptions) + "\n");
             else SaveReport(report, root, output, format == "--html");
             return report.Complete ? 0 : 1;
