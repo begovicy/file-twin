@@ -73,3 +73,13 @@ if ($p.ExitCode -ne 0) { throw 'UI self-test failed' }
 ```
 
 MIT licensed. See [security](SECURITY.md).
+
+### Additional diagnostics
+
+JSON and offline HTML reports include matching_paths, matching_path_bytes and extension_inventory (case-normalized extension, paths, path bytes). These count all matching paths, including originals and hard links, not reclaimable storage.
+
+![Computed diagnostic walkthrough](docs/diagnostics.gif)
+
+[MP4](docs/diagnostics.mp4) | [Result still](docs/diagnostics.png)
+
+Reproduce with Python, Pillow and FFmpeg, plus a Release build of the .NET CLI: python tools/render_diagnostics.py. All numbers are generated from the implementation and bundled or temporary synthetic example data.

@@ -74,6 +74,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(b["files_sampled"],0)
         self.assertEqual(a["files_hashed"],6)
         self.assertLess(a["sample_bytes_read"]+a["full_hash_bytes_read"],b["full_hash_bytes_read"])
+    def test_extension_inventory(self):
+        (self.root/"copy.TXT").write_bytes(b"abc")
+        r=json.loads(self.call().stdout)
+        self.assertEqual(r["matching_paths"],3)
+        self.assertEqual(r["matching_path_bytes"],9)
+        self.assertEqual(r["extension_inventory"],[
+            {"extension":".txt","paths":2,"path_bytes":6},
+            {"extension":".bin","paths":1,"path_bytes":3}])
+        out=self.base/"extension.html"
+        self.assertEqual(self.call("--html",out).returncode,0)
+        self.assertIn("Matching paths by extension",out.read_text(encoding="utf-8"))
     def test_invalid_threshold(self):
         self.assertEqual(self.call("--min-bytes","-1").returncode,2)
 

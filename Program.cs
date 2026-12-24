@@ -9,12 +9,20 @@ namespace FileTwin;
 public record Candidate(string Path, long Bytes, DateTime ModifiedUtc, DateTime CreatedUtc);
 public record Problem(string Path, string Reason);
 public record DuplicateGroup(long BytesPerFile, string Sha256, string[] Paths);
+public record ExtensionCount(string Extension, long Paths, long PathBytes);
 public record Report(int Schema, long FilesInspected, long FilesHashed, long LogicalDuplicateBytes,
     bool Complete, List<Problem> Problems, List<DuplicateGroup> Groups)
 {
     public long FilesSampled { get; init; }
     public long SampleBytesRead { get; init; }
     public long FullHashBytesRead { get; init; }
+    public long MatchingPaths => Groups.Sum(g => (long)g.Paths.Length);
+    public long MatchingPathBytes => Groups.Sum(g => checked(g.BytesPerFile * g.Paths.Length));
+    public ExtensionCount[] ExtensionInventory => Groups
+        .SelectMany(g => g.Paths.Select(p => (Extension: Path.GetExtension(p).ToLowerInvariant(), Bytes: g.BytesPerFile)))
+        .GroupBy(x => x.Extension, StringComparer.Ordinal)
+        .Select(g => new ExtensionCount(g.Key, g.LongCount(), g.Sum(x => x.Bytes)))
+        .OrderByDescending(x => x.PathBytes).ThenBy(x => x.Extension, StringComparer.Ordinal).ToArray();
 }
 
 public static class Scanner
@@ -228,6 +236,12 @@ public static class Program
             .Append(report.Complete ? "No scan issues reported." : "Partial scan; inspect the issues below.")
             .Append(" Content read: ").Append(N(report.SampleBytesRead)).Append(" sample bytes + ")
             .Append(N(report.FullHashBytesRead)).Append(" full-hash bytes. Matching size and SHA-256. Hard links, compression and snapshots can change actual reclaimable space. Recheck files before acting.</p>");
+        b.Append("<h2>Matching paths by extension</h2><p class=\"muted\">All matching paths, including originals; not reclaimable space. ")
+            .Append(N(report.MatchingPaths)).Append(" paths, ").Append(N(report.MatchingPathBytes)).Append(" bytes.</p><ul>");
+        foreach (var ext in report.ExtensionInventory)
+            b.Append("<li>").Append(E(ext.Extension.Length == 0 ? "(no extension)" : ext.Extension))
+                .Append(": ").Append(N(ext.Paths)).Append(" paths / ").Append(N(ext.PathBytes)).Append(" bytes</li>");
+        b.Append("</ul>");
         foreach (var g in report.Groups)
         {
             b.Append("<article><h2>").Append(N(g.Paths.Length)).Append(" paths · ").Append(N(g.BytesPerFile))
