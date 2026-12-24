@@ -6,7 +6,7 @@ Find files with matching contents before organizing a photo archive, downloads f
 
 Choose a folder, select a minimum file size, scan in the background, filter matching groups and inspect individual paths. Export an HTML or JSON report; nothing in the scanned folder is deleted or moved. The app uses a custom dark WPF interface with live scan metrics, searchable group previews, a matching-path inspector and keyboard focus states and requires Windows with the .NET 10 Desktop Runtime.
 
-![Running desktop application with generated sample files](docs/desktop-modern.png)
+![Running desktop application with generated sample files](docs/desktop-review.png)
 
 Download the Windows x64 ZIP from [the releases page](https://github.com/begovicy/file-twin/releases), extract it, and run FileTwin.Desktop.exe. The framework-dependent package requires the .NET 10 Desktop Runtime. The binary is not code-signed; source and SHA-256 checksum are provided for inspection. Alternatively, build and launch from source with the .NET 10 SDK on Windows:
 
@@ -14,7 +14,9 @@ Download the Windows x64 ZIP from [the releases page](https://github.com/begovic
 dotnet run --project desktop/FileTwin.Desktop.csproj -c Release
 ```
 
-The desktop app and CLI share the same scanner and report writer. The desktop self-test exercises a real scan, filtering, selection and report export on generated temporary files. It renders the running window into the screenshot.
+Version 0.4 adds sorting by logical duplicate bytes, file size, copy count or path; the filtered total helps prioritize large groups. Select a group and choose **Recheck content** to hash its current paths against the original scan fingerprint. Individual outcomes distinguish matches from changed or unverifiable paths. Rechecks are read-only and cancellable; a successful result is a point-in-time observation, not a guarantee that the files remain unchanged. No cleanup or deletion is performed.
+
+The desktop app and CLI share the same scanner and report writer. The desktop self-test exercises a real scan, filtering, sorting, selection, changed-content detection, restored-content rechecking and report export on generated temporary files. It renders the running window into the screenshot.
 
 ## Command line (Windows, Linux, macOS)
 

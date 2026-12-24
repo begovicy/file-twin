@@ -34,6 +34,12 @@ public sealed class MainWindow : Window
     readonly Button matchesTab = Button("Matches");
     readonly Button issuesTab = Button("Scan issues");
     readonly Button copy = Button("Copy paths");
+    readonly Button verify = Button("Recheck content");
+    readonly ComboBox sort = new() { Width = 162, SelectedIndex = 0 };
+    readonly TextBlock review = Text("Not rechecked",12,Muted);
+    readonly TextBlock scope = Text("",12,Muted);
+    readonly Dictionary<string, VerificationResult> verified = new(StringComparer.Ordinal);
+    readonly ProgressBar share = new() { Height=7, Minimum=0, Maximum=100, Foreground=Accent, Margin=new Thickness(0,8,0,8) };
     readonly TextBlock empty = Text("Choose a folder to begin.",14,Muted);
     static readonly Brush Surface = new SolidColorBrush(Color.FromRgb(25,30,37));
     readonly TextBlock selection = Text("Select a group to inspect matching paths.", 14, Muted);
@@ -79,9 +85,15 @@ public sealed class MainWindow : Window
         var buttons=new StackPanel{Orientation=Orientation.Horizontal};matchesTab.Margin=new Thickness(0,0,8,0);buttons.Children.Add(matchesTab);buttons.Children.Add(issuesTab);tabs.Children.Add(buttons);DockPanel.SetDock(tabs,Dock.Top);work.Children.Add(tabs);shell.Children.Add(work);
         var result=new Grid();result.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5,GridUnitType.Star)});result.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});result.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(6,GridUnitType.Star)});
         var left=new DockPanel();var listTitle=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(matched,Dock.Right);listTitle.Children.Add(matched);listTitle.Children.Add(Text("Matching groups",17,Ink,FontWeights.SemiBold));DockPanel.SetDock(listTitle,Dock.Top);left.Children.Add(listTitle);
-        var search=new StackPanel{Margin=new Thickness(0,0,0,10)};search.Children.Add(Text("Search file names, paths or hashes",12,Muted));filter.Margin=new Thickness(0,6,0,0);AutomationName(filter,"Filter matching groups");search.Children.Add(filter);DockPanel.SetDock(search,Dock.Top);left.Children.Add(search);
+        var search=new StackPanel{Margin=new Thickness(0,0,0,10)};
+        var sorting=new DockPanel{Margin=new Thickness(0,0,0,8)};sort.ItemsSource=new[]{"Duplicate bytes","File size","Number of copies","Path A–Z"};sort.SelectedIndex=0;AutomationName(sort,"Sort matching groups");DockPanel.SetDock(sort,Dock.Right);sorting.Children.Add(sort);scope.VerticalAlignment=VerticalAlignment.Center;sorting.Children.Add(scope);search.Children.Add(sorting);search.Children.Add(Text("Search file names, paths or hashes",12,Muted));filter.Margin=new Thickness(0,6,0,0);AutomationName(filter,"Filter matching groups");search.Children.Add(filter);DockPanel.SetDock(search,Dock.Top);left.Children.Add(search);
         groups.ItemsSource=visible;groups.ItemTemplate=GroupTemplate();AutomationName(groups,"Duplicate groups");var list=new Grid();list.Children.Add(groups);empty.HorizontalAlignment=HorizontalAlignment.Center;empty.VerticalAlignment=VerticalAlignment.Center;empty.TextWrapping=TextWrapping.Wrap;list.Children.Add(empty);left.Children.Add(list);result.Children.Add(Panel(left,16));
-        var right=new DockPanel();var detail=new StackPanel{Margin=new Thickness(0,0,0,12)};detail.Children.Add(Text("Group details",17,Ink,FontWeights.SemiBold));selection.TextWrapping=TextWrapping.Wrap;selection.Margin=new Thickness(0,9,0,12);detail.Children.Add(selection);detail.Children.Add(Text("CONTENT FINGERPRINT",11,Muted,FontWeights.SemiBold));digest.TextWrapping=TextWrapping.Wrap;digest.FontFamily=new FontFamily("Consolas");digest.Margin=new Thickness(0,6,0,0);detail.Children.Add(digest);DockPanel.SetDock(detail,Dock.Top);right.Children.Add(detail);
+        var right=new DockPanel();var detail=new StackPanel{Margin=new Thickness(0,0,0,12)};detail.Children.Add(Text("Group details",17,Ink,FontWeights.SemiBold));selection.TextWrapping=TextWrapping.Wrap;selection.Margin=new Thickness(0,9,0,12);detail.Children.Add(selection);detail.Children.Add(Text("CONTENT FINGERPRINT",11,Muted,FontWeights.SemiBold));digest.TextWrapping=TextWrapping.Wrap;digest.FontFamily=new FontFamily("Consolas");digest.Margin=new Thickness(0,6,0,0);detail.Children.Add(digest);
+        var reviewPanel=new StackPanel{Margin=new Thickness(0,12,0,0)};
+        reviewPanel.Children.Add(Text("GROUP REVIEW / CURRENT CONTENT",11,Muted,FontWeights.SemiBold));
+        review.TextWrapping=TextWrapping.Wrap;review.Margin=new Thickness(0,6,0,0);reviewPanel.Children.Add(review);
+        reviewPanel.Children.Add(share);verify.HorizontalAlignment=HorizontalAlignment.Left;reviewPanel.Children.Add(verify);
+        detail.Children.Add(reviewPanel);DockPanel.SetDock(detail,Dock.Top);right.Children.Add(detail);
         var pathTitle=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(copy,Dock.Right);pathTitle.Children.Add(copy);var title=Text("Matching paths",13,Ink,FontWeights.SemiBold);title.VerticalAlignment=VerticalAlignment.Center;pathTitle.Children.Add(title);DockPanel.SetDock(pathTitle,Dock.Top);right.Children.Add(pathTitle);paths.ItemTemplate=PathTemplate();AutomationName(paths,"Paths in selected group");right.Children.Add(paths);var detailPanel=Panel(right,16);Grid.SetColumn(detailPanel,2);result.Children.Add(detailPanel);
         var issuePanel=Panel(issues,16);issuePanel.Visibility=Visibility.Collapsed;var content=new Grid();content.Children.Add(result);content.Children.Add(issuePanel);work.Children.Add(content);
         void SelectTab(bool issue){result.Visibility=issue?Visibility.Collapsed:Visibility.Visible;issuePanel.Visibility=issue?Visibility.Visible:Visibility.Collapsed;matchesTab.Background=issue?Surface:new SolidColorBrush(Color.FromRgb(37,69,74));issuesTab.Background=issue?new SolidColorBrush(Color.FromRgb(37,69,74)):Surface;}
@@ -92,6 +104,8 @@ public sealed class MainWindow : Window
         cancel.Click += (_, _) => operation?.Cancel();
         export.Click += (_, _) => Export();
         filter.TextChanged += (_, _) => ApplyFilter();
+        sort.SelectionChanged += (_, _) => ApplyFilter();
+        verify.Click += async (_, _) => await VerifySelection();
         groups.SelectionChanged += (_, _) => ShowGroup();
         Closing += (_, e) => { if (operation != null) { operation.Cancel(); e.Cancel = true; status.Text = "Cancelling scan; close the window when it finishes."; } };
         UpdateControls();
@@ -126,7 +140,7 @@ public sealed class MainWindow : Window
         var dialog = new OpenFolderDialog { Title = "Choose a folder to scan" };
         if (dialog.ShowDialog(this) != true) return;
         folder.Text = dialog.FolderName;
-        report = null; scannedRoot = null;
+        report = null; scannedRoot = null; verified.Clear();
         ApplyFilter(); issues.ItemsSource = null; SetMetrics(null);
         status.Text = "Only the selected folder and its ordinary subfolders will be read.";
         UpdateControls();
@@ -141,6 +155,8 @@ public sealed class MainWindow : Window
         export.IsEnabled = !running && report != null;
         progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         progress.IsIndeterminate = running;
+        filter.IsEnabled=sort.IsEnabled=groups.IsEnabled=!running;
+        verify.IsEnabled=!running&&scannedRoot!=null&&groups.SelectedItem is DuplicateGroup;
     }
 
     async Task Scan()
@@ -150,7 +166,7 @@ public sealed class MainWindow : Window
         long min = minimum.SelectedIndex switch { 1 => 1024 * 1024, 2 => 10L * 1024 * 1024, 3 => 0, _ => 1 };
         using var cts = new CancellationTokenSource();
         operation = cts;
-        report = null; scannedRoot = null; ApplyFilter(); issues.ItemsSource = null;
+        report = null; scannedRoot = null; verified.Clear(); ApplyFilter(); issues.ItemsSource = null;
         SetMetrics(null);
         status.Text = "Reading file sizes and hashing matching-size candidates.";
         UpdateControls();
@@ -179,19 +195,27 @@ public sealed class MainWindow : Window
 
     void ApplyFilter()
     {
+        var previous=groups.SelectedItem as DuplicateGroup;
         visible.Clear();
         if (report != null)
         {
             string query = filter.Text.Trim();
-            foreach (var group in report.Groups)
+            IEnumerable<DuplicateGroup> ordered=sort.SelectedIndex switch {
+                1=>report.Groups.OrderByDescending(g=>g.BytesPerFile).ThenBy(g=>g.Sha256,StringComparer.Ordinal),
+                2=>report.Groups.OrderByDescending(g=>g.Paths.Length).ThenBy(g=>g.Sha256,StringComparer.Ordinal),
+                3=>report.Groups.OrderBy(g=>g.Paths[0],StringComparer.OrdinalIgnoreCase).ThenBy(g=>g.Sha256,StringComparer.Ordinal),
+                _=>report.Groups
+            };
+            foreach (var group in ordered)
                 if (query.Length == 0 || group.Sha256.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                     group.Paths.Any(p => p.Contains(query, StringComparison.OrdinalIgnoreCase)))
                     visible.Add(group);
         }
         matched.Text=$"{visible.Count:N0} groups";
+        scope.Text=FormatBytes(visible.Sum(g=>checked(g.BytesPerFile*(g.Paths.Length-1L))))+" in view";
         empty.Visibility=visible.Count==0?Visibility.Visible:Visibility.Collapsed;
         empty.Text=report==null?"Choose a folder to begin.":"No groups match this filter.";
-        if (visible.Count > 0) groups.SelectedIndex = 0;
+        if (visible.Count > 0) groups.SelectedIndex = previous!=null&&visible.Contains(previous)?visible.IndexOf(previous):0;
         else ShowGroup();
     }
 
@@ -202,6 +226,31 @@ public sealed class MainWindow : Window
         selection.Text = group == null ? "Select a group to inspect matching paths." :
             $"{group.Paths.Length:N0} paths, {FormatBytes(group.BytesPerFile)} per file";
         digest.Text = group == null ? "" : "SHA-256: " + group.Sha256;
+        long logical=group==null?0:checked(group.BytesPerFile*(group.Paths.Length-1L));
+        share.Value=report?.LogicalDuplicateBytes>0?100.0*logical/report.LogicalDuplicateBytes:0;
+        share.ToolTip="Share of logical duplicate bytes in scan, not reclaimable storage.";
+        review.Text=group==null?"Select a group.":FormatBytes(logical)+" logical duplicate data · Not rechecked";
+        if(group!=null&&verified.TryGetValue(group.Sha256,out var result)){
+            review.Text=FormatBytes(logical)+" logical duplicate data · "+(result.AllMatch?"All paths matched at recheck.":$"{result.Items.Count(x=>!x.Matches)} path(s) did not match.");
+            paths.ItemsSource=result.Items.Select(x=>(x.Matches?"MATCH  ":"REVIEW  ")+x.Path+" — "+x.Reason).ToArray();
+        }
+        verify.IsEnabled=operation==null&&scannedRoot!=null&&group!=null;
+    }
+
+    async Task VerifySelection()
+    {
+        if(operation!=null||scannedRoot==null||groups.SelectedItem is not DuplicateGroup group)return;
+        string root=scannedRoot;
+        using var cts=new CancellationTokenSource();operation=cts;
+        verified.Remove(group.Sha256);ShowGroup();UpdateControls();status.Text="Rechecking selected paths against the scan fingerprint…";
+        try{
+            var result=await Task.Run(()=>GroupVerifier.Check(root,group,cts.Token));
+            verified[group.Sha256]=result;
+            status.Text=result.AllMatch?"All selected paths matched at recheck. No files modified.":"One or more paths changed or could not be verified. Rescan before organizing.";
+        }
+        catch(OperationCanceledException){status.Text="Recheck cancelled.";}
+        catch(Exception ex){status.Text="Recheck failed: "+ex.Message;}
+        finally{operation=null;ShowGroup();UpdateControls();}
     }
 
     void Export()
@@ -245,6 +294,22 @@ public sealed class MainWindow : Window
             filter.Text = "not-present";
             if (visible.Count != 0 || paths.Items.Count != 0) throw new InvalidOperationException("Empty filter failed.");
             filter.Text = "";
+            sort.SelectedIndex=2;
+            if(visible.Count!=6)throw new InvalidOperationException("Sort failed.");
+            sort.SelectedIndex=0;
+            filter.Text="notes";
+            await VerifySelection();
+            if(!verified.Values.Single().AllMatch)throw new InvalidOperationException("Initial recheck failed.");
+            File.WriteAllText(Path.Combine(root,"backup","notes-copy.txt"),"Changed notes");
+            await VerifySelection();
+            if(verified.Values.Single().AllMatch||verified.Values.Single().Items.Count(x=>!x.Matches)!=1)
+                throw new InvalidOperationException("Changed file was not detected.");
+            File.WriteAllText(Path.Combine(root,"backup","notes-copy.txt"),"Example notes");
+            await VerifySelection();
+            if(!verified.Values.Single().AllMatch)throw new InvalidOperationException("Restored content was not verified.");
+            filter.Text="";
+            groups.SelectedIndex=0;
+            await VerifySelection();
             string exportPath = Path.Combine(tmp, "report.html");
             Program.SaveReport(report, root, exportPath, true);
             if (!File.ReadAllText(exportPath).Contains("holiday-copy.jpg")) throw new InvalidOperationException("Export failed.");
